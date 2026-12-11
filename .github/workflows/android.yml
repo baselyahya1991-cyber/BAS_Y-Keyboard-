@@ -23,11 +23,17 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract Android project
         run: |
-          mkdir project
-          unzip bas_y_keyboard.zip -d project
+          mkdir -p project
+          unzip -o bas_y_keyboard.zip -d project
 
       - name: Locate project
         run: |
@@ -36,7 +42,7 @@ jobs:
             echo "Gradle settings file not found"
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$FILE")" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$(dirname "$FILE")" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -48,9 +54,9 @@ jobs:
           cd "$PROJECT_DIR"
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew assembleDebug
+            ./gradlew --no-daemon assembleDebug
           else
-            gradle assembleDebug
+            gradle --no-daemon assembleDebug
           fi
 
       - name: Upload APK
