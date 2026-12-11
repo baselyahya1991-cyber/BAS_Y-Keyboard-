@@ -31,6 +31,7 @@ jobs:
             "build-tools;35.0.0"
 
       - name: Find and extract ZIP
+        shell: bash
         run: |
           mkdir -p project
 
@@ -38,9 +39,8 @@ jobs:
             -not -path "./.git/*" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found in repository"
-            echo "Available repository files:"
-            find . -maxdepth 3 -type f
+            echo "ERROR: No ZIP file found"
+            find . -maxdepth 4 -type f
             exit 1
           fi
 
@@ -48,6 +48,7 @@ jobs:
           unzip -o "$ZIP_FILE" -d project
 
       - name: Locate Android project
+        shell: bash
         run: |
           FILE=$(find project -type f \
             \( -name settings.gradle.kts \
@@ -55,12 +56,38 @@ jobs:
 
           if [ -z "$FILE" ]; then
             echo "ERROR: Gradle settings file not found"
-            find project -maxdepth 4 -type f
+            find project -maxdepth 5 -type f
             exit 1
           fi
 
-          echo "PROJECT_DIR=$(dirname "$FILE")" >> "$GITHUB_ENV"
-          echo "Android project found: $(dirname "$FILE")"
+          PROJECT_DIR=$(dirname "$FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Android project found: $PROJECT_DIR"
+
+      - name: Prepare Debug Signing Key
+        shell: bash
+        run: |
+          if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
+            echo "Creating missing debug keystore..."
+
+            keytool -genkeypair -v -noprompt \
+              -keystore "$PROJECT_DIR/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+          else
+            echo "Debug keystore already exists."
+          fi
+
+          if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
+            echo "ERROR: Debug keystore creation failed"
+            exit 1
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -68,15 +95,43 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build Android APK
+        shell: bash
         run: |
           cd "$PROJECT_DIR"
 
+          GRADLE_ARGS=(--no-daemon assembleDebug)
+
+          if ! find . -type f -name "google-services.json" \
+            -print -quit | grep -q .; then
+
+            echo "google-services.json not found."
+            echo "Skipping Google Services task for this build."
+
+            GRADLE_ARGS+=(-x processDebugGoogleServices)
+          else
+            echo "Google Services configuration found."
+          fi
+
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew --no-daemon assembleDebug
+            ./gradlew "${GRADLE_ARGS[@]}"
           else
-            gradle --no-daemon assembleDebug
+            gradle "${GRADLE_ARGS[@]}"
           fi
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          APK=$(find "$PROJECT_DIR" -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
+            | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+
+          echo "APK successfully generated: $APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
