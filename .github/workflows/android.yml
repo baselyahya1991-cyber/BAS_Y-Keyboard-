@@ -23,35 +23,54 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: ''
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
-      - name: Extract Android project
+      - name: Find and extract ZIP
         run: |
           mkdir -p project
-          unzip -o bas_y_keyboard.zip -d project
 
-      - name: Locate project
-        run: |
-          FILE=$(find project -type f \( -name settings.gradle.kts -o -name settings.gradle \) | head -n 1)
-          if [ -z "$FILE" ]; then
-            echo "Gradle settings file not found"
+          ZIP_FILE=$(find . -type f -iname "*.zip" \
+            -not -path "./.git/*" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: No ZIP file found in repository"
+            echo "Available repository files:"
+            find . -maxdepth 3 -type f
             exit 1
           fi
+
+          echo "Found ZIP: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d project
+
+      - name: Locate Android project
+        run: |
+          FILE=$(find project -type f \
+            \( -name settings.gradle.kts \
+            -o -name settings.gradle \) | head -n 1)
+
+          if [ -z "$FILE" ]; then
+            echo "ERROR: Gradle settings file not found"
+            find project -maxdepth 4 -type f
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$(dirname "$FILE")" >> "$GITHUB_ENV"
+          echo "Android project found: $(dirname "$FILE")"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build APK
+      - name: Build Android APK
         run: |
           cd "$PROJECT_DIR"
+
           if [ -f gradlew ]; then
             chmod +x gradlew
             ./gradlew --no-daemon assembleDebug
@@ -65,3 +84,4 @@ jobs:
           name: BAS-Y-KEYBOARD-APK
           path: project/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
